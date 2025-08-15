@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Employee Analytics Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f8f9fa;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+            color: #333;
+        }
+        .header h1 {
+            color: #2c3e50;
+            margin-bottom: 10px;
+        }
+        .header p {
+            color: #7f8c8d;
+            font-size: 16px;
+        }
+        .charts-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 40px;
+            margin-bottom: 40px;
+        }
+        .chart-card {
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            border: 1px solid #e9ecef;
+        }
+        .chart-title {
+            text-align: center;
+            margin-bottom: 25px;
+            color: #2c3e50;
+            font-size: 20px;
+            font-weight: 600;
+        }
+        .chart-wrapper {
+            position: relative;
+            height: 300px;
+        }
+        .loading {
+            text-align: center;
+            color: #7f8c8d;
+            font-style: italic;
+            padding: 20px;
+        }
+        .error {
+            text-align: center;
+            color: #e74c3c;
+            font-style: italic;
+            padding: 20px;
+        }
+        .debug-info {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 20px;
+            font-family: monospace;
+            font-size: 12px;
+            color: #495057;
+        }
+        .data-source {
+            background: #e8f5e8;
+            border: 1px solid #28a745;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 20px;
+            text-align: center;
+            color: #155724;
+        }
+        @media (max-width: 768px) {
+            .charts-container {
+                grid-template-columns: 1fr;
+                gap: 30px;
+            }
+            .chart-wrapper {
+                height: 250px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📊 Employee Analytics Dashboard</h1>
+            <p>Real-time insights from your database</p>
+        </div>
+
+        <!-- Data Source Indicator -->
+        <div class="data-source" id="dataSource">
+            <strong>📊 Data Source:</strong> Loading...
+        </div>
+
+        <!-- Debug Information -->
+        <div class="debug-info" id="debugInfo">
+            <strong>Debug Info:</strong> Loading...
+        </div>
+
+        <div class="charts-container">
+            <!-- Employees per Department Pie Chart -->
+            <div class="chart-card">
+                <div class="chart-title">👥 Employees per Department</div>
+                <div class="chart-wrapper">
+                    <div id="deptLoading" class="loading">Loading department data...</div>
+                    <div id="deptError" class="error" style="display: none;">Error loading department data</div>
+                    <canvas id="departmentChart" style="display: none;"></canvas>
+                </div>
+            </div>
+
+            <!-- Monthly Attendance Bar Chart -->
+            <div class="chart-card">
+                <div class="chart-title">📅 Monthly Attendance Overview</div>
+                <div class="chart-wrapper">
+                    <div id="attendanceLoading" class="loading">Loading attendance data...</div>
+                    <div id="attendanceError" class="error" style="display: none;">Error loading attendance data</div>
+                    <canvas id="attendanceChart" style="display: none;"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global variables to store chart instances
+        let departmentChart = null;
+        let attendanceChart = null;
+
+        // Debug function to show what's happening
+        function updateDebugInfo(message) {
+            const debugElement = document.getElementById('debugInfo');
+            const timestamp = new Date().toLocaleTimeString();
+            debugElement.innerHTML = `<strong>Debug Info:</strong> [${timestamp}] ${message}`;
+            console.log(`[${timestamp}] ${message}`);
+        }
+
+        // Update data source indicator
+        function updateDataSource(source, color = '#28a745') {
+            const dataSourceElement = document.getElementById('dataSource');
+            dataSourceElement.innerHTML = `<strong>📊 Data Source:</strong> ${source}`;
+            dataSourceElement.style.backgroundColor = color;
+            dataSourceElement.style.borderColor = color;
+        }
+
+        // Function to fetch real data from your Django API
+        async function fetchRealData() {
+            updateDebugInfo('Starting to fetch real data...');
+            updateDataSource('Fetching from database...', '#ffc107');
+            
+            try {
+                updateDebugInfo('Fetching employees data...');
+                const employeesResponse = await fetch('/api/employees/public/employees-data/');
+                updateDebugInfo(`Employees response status: ${employeesResponse.status}`);
+                
+                if (!employeesResponse.ok) {
+                    throw new Error(`Employees API failed: ${employeesResponse.status}`);
+                }
+                
+                const employeesData = await employeesResponse.json();
+                updateDebugInfo(`Employees data received: ${JSON.stringify(employeesData).substring(0, 200)}...`);
+                
+                updateDebugInfo('Fetching attendance data...');
+                const attendanceResponse = await fetch('/api/employees/public/attendance-data/');
+                updateDebugInfo(`Attendance response status: ${attendanceResponse.status}`);
+                
+                if (!attendanceResponse.ok) {
+                    throw new Error(`Attendance API failed: ${attendanceResponse.status}`);
+                }
+                
+                const attendanceData = await attendanceResponse.json();
+                updateDebugInfo(`Attendance data received: ${JSON.stringify(attendanceData).substring(0, 200)}...`);
+                
+                // Process the data and create charts
+                updateDebugInfo('Processing data and creating charts...');
+                processEmployeeData(employeesData);
+                processAttendanceData(attendanceData);
+                
+                // Update data source to show real data
+                updateDataSource('✅ Real-time data from database', '#28a745');
+                
+            } catch (error) {
+                updateDebugInfo(`Error: ${error.message}`);
+                console.error('Error fetching data:', error);
+                // Fallback to sample data if API fails
+                updateDataSource('⚠️ Using sample data (API failed)', '#dc3545');
+                useSampleData();
+            }
+        }
+
+        // Process employee data to count by department
+        function processEmployeeData(employeesData) {
+            updateDebugInfo('Processing employee data...');
+            
+            // The public endpoint returns data in a different format
+            const deptCounts = employeesData.departments || {};
+            
+            updateDebugInfo(`Department counts: ${JSON.stringify(deptCounts)}`);
+            
+            // Hide loading and show chart
+            document.getElementById('deptLoading').style.display = 'none';
+            document.getElementById('departmentChart').style.display = 'block';
+            
+            // Create the department pie chart
+            createDepartmentChart(deptCounts);
+        }
+
+        // Process attendance data to get monthly overview
+        function processAttendanceData(attendanceData) {
+            updateDebugInfo('Processing attendance data...');
+            
+            // The public endpoint returns data in a different format
+            const monthlyPercentages = attendanceData.monthly_attendance || {};
+            
+            updateDebugInfo(`Monthly attendance percentages: ${JSON.stringify(monthlyPercentages)}`);
+            
+            // Hide loading and show chart
+            document.getElementById('attendanceLoading').style.display = 'none';
+            document.getElementById('attendanceChart').style.display = 'block';
+            
+            // Create the attendance bar chart
+            createAttendanceChart(monthlyPercentages);
+        }
+
+        // Create Department Pie Chart
+        function createDepartmentChart(deptCounts) {
+            updateDebugInfo('Creating department pie chart...');
+            
+            const ctx = document.getElementById('departmentChart');
+            
+            // Destroy existing chart if it exists
+            if (departmentChart) {
+                departmentChart.destroy();
+            }
+            
+            departmentChart = new Chart(ctx, {
+                type: 'pie',
+                data: {
+                    labels: Object.keys(deptCounts),
+                    datasets: [{
+                        data: Object.values(deptCounts),
+                        backgroundColor: [
+                            '#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF', '#FF9F40',
+                            '#FF9F40', '#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF'
+                        ],
+                        borderWidth: 2,
+                        borderColor: '#fff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                padding: 20,
+                                usePointStyle: true,
+                                font: { size: 12 }
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    const percentage = ((context.parsed / total) * 100).toFixed(1);
+                                    return `${context.label}: ${context.parsed} (${percentage}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            
+            updateDebugInfo('Department chart created successfully');
+        }
+
+        // Create Monthly Attendance Bar Chart
+        function createAttendanceChart(monthlyData) {
+            updateDebugInfo('Creating attendance bar chart...');
+            
+            const ctx = document.getElementById('attendanceChart');
+            
+            // Destroy existing chart if it exists
+            if (attendanceChart) {
+                attendanceChart.destroy();
+            }
+            
+            // Sort months chronologically
+            const monthOrder = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 
+                               'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const sortedLabels = monthOrder.filter(month => monthlyData.hasOwnProperty(month));
+            const sortedData = sortedLabels.map(month => monthlyData[month]);
+            
+            attendanceChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: sortedLabels,
+                    datasets: [{
+                        label: 'Attendance Rate (%)',
+                        data: sortedData,
+                        backgroundColor: '#36A2EB',
+                        borderColor: '#2196F3',
+                        borderWidth: 1,
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return `Attendance: ${context.parsed}%`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 100,
+                            ticks: {
+                                callback: function(value) {
+                                    return value + '%';
+                                }
+                            },
+                            grid: { color: '#e9ecef' }
+                        },
+                        x: {
+                            grid: { display: false }
+                        }
+                    }
+                }
+            });
+            
+            updateDebugInfo('Attendance chart created successfully');
+        }
+
+        // Fallback to sample data if API fails
+        function useSampleData() {
+            updateDebugInfo('Using sample data due to API error');
+            
+            const sampleData = {
+                departments: {
+                    'Human Resources': 8,
+                    'Engineering': 15,
+                    'Marketing': 12,
+                    'Sales': 10,
+                    'Finance': 6,
+                    'Support': 9
+                },
+                monthlyAttendance: {
+                    'Jan': 85, 'Feb': 88, 'Mar': 92, 'Apr': 87,
+                    'May': 90, 'Jun': 89, 'Jul': 93, 'Aug': 91,
+                    'Sep': 88, 'Oct': 90, 'Nov': 87, 'Dec': 89
+                }
+            };
+            
+            // Hide loading messages
+            document.getElementById('deptLoading').style.display = 'none';
+            document.getElementById('attendanceLoading').style.display = 'none';
+            
+            // Show charts
+            document.getElementById('departmentChart').style.display = 'block';
+            document.getElementById('attendanceChart').style.display = 'block';
+            
+            // Create charts with sample data
+            createDepartmentChart(sampleData.departments);
+            createAttendanceChart(sampleData.monthlyAttendance);
+        }
+
+        // Initialize dashboard when page loads
+        document.addEventListener('DOMContentLoaded', function() {
+            updateDebugInfo('Page loaded, starting data fetch...');
+            fetchRealData();
+        });
+    </script>
+</body>
+</html>
